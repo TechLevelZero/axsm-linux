@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+# Sony data is extracted locally and must never be committed
+data/
+*.dmg
+*.pkg
+*.dylib
+seed.bin
+# personal card captures
+identify*.bin
+status_ch*.bin
+status_pages/

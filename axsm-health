@@ -1,0 +1,49 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Root helper: print AXS card health as JSON. Takes NO arguments.
+
+Installed root-owned to /usr/local/libexec/axsm/ by install_health_helper.sh, with a
+polkit rule that lets the active desktop user run it via pkexec without a password.
+It only ever talks to a SONY AXS-CR1, only runs the health query (the same one Sony's
+utility sends on every card insert), and writes nothing to disk.
+"""
+import json
+import os
+import sys
+
+LIBDIR = "/usr/local/libexec/axsm"
+sys.path.insert(0, LIBDIR)
+import axsm  # noqa: E402
+
+
+def main():
+    if len(sys.argv) != 1:
+        sys.exit("axsm-health takes no arguments")
+    devs = [d for d in axsm.find_axsm()
+            if d["vendor"] == "SONY" and d["model"] == "AXS-CR1" and d["sg"]]
+    if not devs:
+        print(json.dumps({"error": "no AXS-CR1 reader found"}))
+        sys.exit(2)
+    d = devs[0]
+    try:
+        with open("/sys/block/%s/size" % os.path.basename(d["disk"])) as f:
+            if int(f.read()) == 0:
+                print(json.dumps({"error": "no card in reader"}))
+                sys.exit(2)
+    except OSError:
+        pass
+    mount = axsm.mount_point_of(d["disk"])
+    r = axsm.Reader(d["sg"], verbose=False)
+    try:
+        h = axsm.media_health(r)
+        clips = axsm.find_recovery_clips(mount) if mount else []
+        fl = h["flags"] | (axsm.MEDIA_FLAG_CLIP_RECOVERY if clips else 0)
+        rep = axsm.health_report(r, h, clips, fl)
+    finally:
+        r.close()
+    print(json.dumps(rep))
+    sys.exit(1 if rep["invalid"] or rep["life_limit"] else 0)
+
+
+if __name__ == "__main__":
+    main()
